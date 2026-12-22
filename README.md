@@ -1,2 +1,184 @@
-# incidra
-Incident Management &amp; Resolution Platform built using MERN
+# INCIDRA
+
+Incident Response and Resolution Platform built using the MERN stack.
+
+## Setup Instructions
+
+1. Install server dependencies:
+
+   ```bash
+   cd server
+   npm install
+   ```
+
+2. Configure environment variables by copying `server/.env.example` to `server/.env` and updating the values:
+
+   ```bash
+   cp server/.env.example server/.env
+   ```
+
+3. Start the server:
+
+   ```bash
+   cd server
+   npm run dev
+   ```
+
+   For production:
+
+   ```bash
+   cd server
+   npm start
+   ```
+
+4. Run the test suite:
+
+   ```bash
+   cd server
+   npm test
+   ```
+
+## Environment Variables
+
+| Variable | Description | Example |
+| --- | --- | --- |
+| `PORT` | HTTP port for the Express server | `5000` |
+| `MONGO_URI` | MongoDB connection string | `mongodb://localhost:27017/incidra` |
+| `JWT_SECRET` | Secret key used to sign and verify JWT access tokens (required) | `replace-with-a-long-random-secret` |
+| `JWT_EXPIRES_IN` | JWT access token lifetime (optional, defaults to `1h`) | `1h` |
+
+## Authentication Endpoints
+
+Base path: `/api/auth`
+
+### 1. Register User
+
+`POST /api/auth/register`
+
+Creates a new user account with the `engineer` role. Public registration rejects attempts to assign `admin` or any non-`engineer` role (`403 Forbidden`).
+
+- **Validation rules:**
+  - `name`: 2 to 80 characters
+  - `email`: valid email address (normalized to lowercase)
+  - `password`: 8 to 72 characters, containing at least one uppercase letter, one lowercase letter, one digit, and one special character
+
+- **Request:**
+
+  ```json
+  {
+    "name": "Alice Engineer",
+    "email": "alice@incidra.io",
+    "password": "StrongPassword1!"
+  }
+  ```
+
+- **Success Response (`201 Created`):**
+
+  ```json
+  {
+    "success": true,
+    "message": "User registered successfully",
+    "data": {
+      "user": {
+        "_id": "676800000000000000000001",
+        "name": "Alice Engineer",
+        "email": "alice@incidra.io",
+        "role": "engineer",
+        "isActive": true,
+        "lastLoginAt": null,
+        "createdAt": "2026-12-22T16:00:00.000Z",
+        "updatedAt": "2026-12-22T16:00:00.000Z"
+      },
+      "token": "<jwt-access-token>"
+    }
+  }
+  ```
+
+- **Error Responses:** `400 Bad Request` (validation failure), `403 Forbidden` (attempting to assign elevated role), `409 Conflict` (duplicate email).
+
+### 2. Login
+
+`POST /api/auth/login`
+
+Authenticates an active user and returns a signed JWT access token. Protected by login rate limiting (10 requests per 15-minute window per IP).
+
+- **Request:**
+
+  ```json
+  {
+    "email": "alice@incidra.io",
+    "password": "StrongPassword1!"
+  }
+  ```
+
+- **Success Response (`200 OK`):**
+
+  ```json
+  {
+    "success": true,
+    "message": "Login successful",
+    "data": {
+      "user": {
+        "_id": "676800000000000000000001",
+        "name": "Alice Engineer",
+        "email": "alice@incidra.io",
+        "role": "engineer",
+        "isActive": true,
+        "lastLoginAt": "2026-12-22T16:05:00.000Z",
+        "createdAt": "2026-12-22T16:00:00.000Z",
+        "updatedAt": "2026-12-22T16:05:00.000Z"
+      },
+      "token": "<jwt-access-token>"
+    }
+  }
+  ```
+
+- **Error Responses:** `400 Bad Request`, `401 Unauthorized` (invalid credentials), `403 Forbidden` (deactivated account), `429 Too Many Requests` (rate limit exceeded).
+
+### 3. Get Current User Profile
+
+`GET /api/auth/me`
+
+Returns the authenticated user's profile. Requires `Authorization: Bearer <token>` and an active `admin` or `engineer` account.
+
+- **Success Response (`200 OK`):**
+
+  ```json
+  {
+    "success": true,
+    "data": {
+      "user": {
+        "_id": "676800000000000000000001",
+        "name": "Alice Engineer",
+        "email": "alice@incidra.io",
+        "role": "engineer",
+        "isActive": true,
+        "lastLoginAt": "2026-12-22T16:05:00.000Z"
+      }
+    }
+  }
+  ```
+
+- **Error Responses:** `401 Unauthorized` (missing, invalid, expired, or revoked token), `403 Forbidden` (deactivated account or insufficient role).
+
+### 4. Logout
+
+`POST /api/auth/logout`
+
+Revokes the caller's current JWT access token so it can no longer be used for authenticated requests. Requires `Authorization: Bearer <token>`.
+
+- **Success Response (`200 OK`):**
+
+  ```json
+  {
+    "success": true,
+    "message": "Logged out successfully"
+  }
+  ```
+
+## Known Limitations
+
+- **In-memory token revocation:** Logged-out JWTs are stored in an in-memory map until expiration. Revoked tokens do not persist across server restarts and are not shared across multiple server instances; a shared store such as Redis is required for horizontal scaling.
+- **In-memory rate limiting:** Login rate limiting uses `express-rate-limit`'s default in-memory store, which is per-process.
+- **No refresh tokens or password reset:** Only short-lived JWT access tokens are issued; refresh token rotation, email verification, and password-reset flows are not implemented yet.
+- **Test suite database mocking:** The automated authentication integration tests in `server/tests/auth.test.js` stub Mongoose `User` model queries rather than connecting to a live MongoDB instance.
