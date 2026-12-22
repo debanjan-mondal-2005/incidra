@@ -176,9 +176,151 @@ Revokes the caller's current JWT access token so it can no longer be used for au
   }
   ```
 
+## Service Management Endpoints
+
+Base path: `/api/services`
+
+All endpoints require a valid `Authorization: Bearer <token>` header.
+
+- **Roles:**
+  - `admin` and `engineer`: can list and view services (`GET /api/services`, `GET /api/services/:id`)
+  - `admin` only: can create, update, and delete services (`POST`, `PATCH`/`PUT`, `DELETE`)
+
+### 1. Create Service
+
+`POST /api/services` (Admin only)
+
+- **Fields & Validation:**
+  - `name`: required, 2 to 100 characters, unique (case-insensitive)
+  - `description`: optional, up to 500 characters
+  - `owner`: optional MongoDB `ObjectId` referencing an active user (defaults to the authenticated admin if omitted)
+  - `status`: optional (`active`, `degraded`, `maintenance`, `inactive`; defaults to `active`)
+
+- **Request:**
+
+  ```json
+  {
+    "name": "Payment Gateway",
+    "description": "Processes checkout transactions",
+    "owner": "676800000000000000000001",
+    "status": "active"
+  }
+  ```
+
+- **Success Response (`201 Created`):**
+
+  ```json
+  {
+    "success": true,
+    "message": "Service created successfully",
+    "data": {
+      "service": {
+        "_id": "676810000000000000000001",
+        "name": "Payment Gateway",
+        "description": "Processes checkout transactions",
+        "owner": {
+          "_id": "676800000000000000000001",
+          "name": "Alice Engineer",
+          "email": "alice@incidra.io",
+          "role": "engineer"
+        },
+        "status": "active",
+        "createdAt": "2026-12-22T16:30:00.000Z",
+        "updatedAt": "2026-12-22T16:30:00.000Z"
+      }
+    }
+  }
+  ```
+
+- **Error Responses:** `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found` (owner not found), `409 Conflict` (duplicate service name).
+
+### 2. List Services
+
+`GET /api/services` (Admin & Engineer)
+
+Supports pagination, filtering, and search via query parameters:
+
+- `page` (positive integer, default `1`)
+- `limit` (integer `1`–`100`, default `10`)
+- `status` (`active`, `degraded`, `maintenance`, `inactive`)
+- `owner` (valid user `ObjectId`)
+- `search` (case-insensitive match against `name` and `description`)
+
+- **Success Response (`200 OK`):**
+
+  ```json
+  {
+    "success": true,
+    "data": {
+      "services": [
+        {
+          "_id": "676810000000000000000001",
+          "name": "Payment Gateway",
+          "description": "Processes checkout transactions",
+          "owner": {
+            "_id": "676800000000000000000001",
+            "name": "Alice Engineer",
+            "email": "alice@incidra.io",
+            "role": "engineer"
+          },
+          "status": "active",
+          "createdAt": "2026-12-22T16:30:00.000Z",
+          "updatedAt": "2026-12-22T16:30:00.000Z"
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  }
+  ```
+
+### 3. Get Service by ID
+
+`GET /api/services/:id` (Admin & Engineer)
+
+- **Success Response (`200 OK`):** Returns `{ "success": true, "data": { "service": { ... } } }`.
+- **Error Responses:** `400 Bad Request` (invalid ID), `401 Unauthorized`, `404 Not Found`.
+
+### 4. Update Service
+
+`PATCH /api/services/:id` or `PUT /api/services/:id` (Admin only)
+
+- **Request (one or more fields):**
+
+  ```json
+  {
+    "status": "maintenance",
+    "description": "Scheduled database upgrade"
+  }
+  ```
+
+- **Success Response (`200 OK`):** Returns `{ "success": true, "message": "Service updated successfully", "data": { "service": { ... } } }`.
+- **Error Responses:** `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `409 Conflict` (duplicate service name).
+
+### 5. Delete Service
+
+`DELETE /api/services/:id` (Admin only)
+
+Deletes a service unless it has associated incidents (`409 Conflict`).
+
+- **Success Response (`200 OK`):**
+
+  ```json
+  {
+    "success": true,
+    "message": "Service deleted successfully"
+  }
+  ```
+
+- **Error Responses:** `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `409 Conflict` (associated incidents exist).
+
 ## Known Limitations
 
 - **In-memory token revocation:** Logged-out JWTs are stored in an in-memory map until expiration. Revoked tokens do not persist across server restarts and are not shared across multiple server instances; a shared store such as Redis is required for horizontal scaling.
 - **In-memory rate limiting:** Login rate limiting uses `express-rate-limit`'s default in-memory store, which is per-process.
 - **No refresh tokens or password reset:** Only short-lived JWT access tokens are issued; refresh token rotation, email verification, and password-reset flows are not implemented yet.
-- **Test suite database mocking:** The automated authentication integration tests in `server/tests/auth.test.js` stub Mongoose `User` model queries rather than connecting to a live MongoDB instance.
+- **Test suite database mocking:** The automated integration tests in `server/tests/auth.test.js` and `server/tests/service.test.js` stub Mongoose model queries rather than connecting to a live MongoDB instance.

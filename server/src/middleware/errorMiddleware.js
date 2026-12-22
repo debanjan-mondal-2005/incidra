@@ -35,9 +35,16 @@ export const errorHandler = (err, _req, res, _next) => {
     }
 
     if (err.code === 11000) {
+        const duplicateField = Object.keys(err.keyPattern || err.keyValue || {})[0];
+        const message = duplicateField === "email"
+            ? "An account with this email already exists"
+            : duplicateField === "name"
+                ? "A service with this name already exists"
+                : "Duplicate resource already exists";
+
         return res.status(409).json({
             success: false,
-            message: "An account with this email already exists"
+            message
         });
     }
 
