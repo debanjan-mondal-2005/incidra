@@ -430,9 +430,74 @@ Validates status transitions, sets `resolvedAt` when moving to `resolved` (and c
 
 Deletes the incident and records an `incident_deleted` entry in `ActivityLogs`.
 
+## Activity Logs Endpoints
+
+Base path: `/api/activity-logs`
+
+All endpoints are read-only and require a valid `Authorization: Bearer <token>` header.
+
+- **Roles:**
+  - `admin`: can view all activity logs (`User`, `Service`, `Incident`)
+  - `engineer`: can view `Incident` and `Service` activity logs, but cannot access `User` activity logs (`403 Forbidden`)
+
+### 1. List Activity Logs
+
+`GET /api/activity-logs` (Admin & Engineer)
+
+Supports pagination (`page`, `limit`), filtering (`action`, `entityType`, `user`, `startDate`, `endDate`), sorting (`sortOrder`: `desc` for newest, `asc` for oldest), and `search` by description.
+
+- **Success Response (`200 OK`):**
+
+  ```json
+  {
+    "success": true,
+    "data": {
+      "activityLogs": [
+        {
+          "_id": "676830000000000000000001",
+          "user": {
+            "_id": "676800000000000000000001",
+            "name": "Alice Engineer",
+            "email": "alice@incidra.io",
+            "role": "engineer"
+          },
+          "action": "incident_resolved",
+          "entityType": "Incident",
+          "entityId": "676820000000000000000001",
+          "description": "Incident \"Database connection pool exhausted\" status changed from investigating to resolved",
+          "metadata": {
+            "from": "investigating",
+            "to": "resolved"
+          },
+          "createdAt": "2026-12-22T17:00:00.000Z",
+          "updatedAt": "2026-12-22T17:00:00.000Z"
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  }
+  ```
+
+### 2. Get Activity Log by ID
+
+`GET /api/activity-logs/:id` (Admin & Engineer for `Incident`/`Service` logs)
+
+- **Success Response (`200 OK`):** Returns `{ "success": true, "data": { "activityLog": { ... } } }`.
+
+### 3. Get Activity Logs by Entity or User
+
+- `GET /api/activity-logs/incident/:incidentId` (Admin & Engineer): returns `{ "success": true, "data": { "activityLogs": [ ... ] } }`
+- `GET /api/activity-logs/service/:serviceId` (Admin & Engineer): returns `{ "success": true, "data": { "activityLogs": [ ... ] } }`
+- `GET /api/activity-logs/user/:userId` (Admin only): returns `{ "success": true, "data": { "activityLogs": [ ... ] } }`
+
 ## Known Limitations
 
 - **In-memory token revocation:** Logged-out JWTs are stored in an in-memory map until expiration. Revoked tokens do not persist across server restarts and are not shared across multiple server instances; a shared store such as Redis is required for horizontal scaling.
 - **In-memory rate limiting:** Login rate limiting uses `express-rate-limit`'s default in-memory store, which is per-process.
 - **No refresh tokens or password reset:** Only short-lived JWT access tokens are issued; refresh token rotation, email verification, and password-reset flows are not implemented yet.
-- **Test suite database mocking:** The automated integration tests in `server/tests/auth.test.js`, `server/tests/service.test.js`, and `server/tests/incident.test.js` stub Mongoose model queries rather than connecting to a live MongoDB instance.
+- **Test suite database mocking:** The automated integration tests in `server/tests/auth.test.js`, `server/tests/service.test.js`, `server/tests/incident.test.js`, and `server/tests/activityLog.test.js` stub Mongoose model queries rather than connecting to a live MongoDB instance.

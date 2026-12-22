@@ -1,8 +1,8 @@
-import ActivityLog from "../models/ActivityLog.js";
 import Incident from "../models/Incident.js";
 import Service from "../models/Service.js";
 import User from "../models/User.js";
 import AppError from "../utils/appError.js";
+import { getEntityActivityLogs, recordActivity } from "./activityLogService.js";
 
 const ALLOWED_STATUS_TRANSITIONS = {
     open: ["acknowledged", "investigating", "resolved"],
@@ -45,16 +45,6 @@ const ensureValidAssignee = async (userId) => {
     return user;
 };
 
-const recordActivityLog = async ({ incidentId, actorId, action, changes, message }) => {
-    await ActivityLog.create({
-        incident: incidentId,
-        actor: actorId,
-        action,
-        changes,
-        message
-    });
-};
-
 export const createIncident = async (payload, currentUser) => {
     const { title, description, service, severity, priority, assignedTo } = payload;
 
@@ -79,18 +69,18 @@ export const createIncident = async (payload, currentUser) => {
         assignedTo: assignedTo ?? null
     });
 
-    await recordActivityLog({
-        incidentId: incident._id,
-        actorId: currentUser._id,
+    await recordActivity({
+        user: currentUser._id,
         action: "incident_created",
-        changes: {
-            title: incident.title,
+        entityType: "Incident",
+        entityId: incident._id,
+        description: `Incident "${incident.title}" created`,
+        metadata: {
             service: incident.service,
             severity: incident.severity,
             priority: incident.priority,
             assignedTo: incident.assignedTo
-        },
-        message: `Incident "${incident.title}" created`
+        }
     });
 
     await incident.populate(POPULATE_FIELDS);
@@ -164,16 +154,7 @@ export const getIncidentById = async (incidentId) => {
 };
 
 export const getIncidentActivityLogs = async (incidentId) => {
-    const incident = await Incident.findById(incidentId);
-    if (!incident) {
-        throw new AppError("Incident not found", 404);
-    }
-
-    const logs = await ActivityLog.find({ incident: incidentId })
-        .populate("actor", "name email role")
-        .sort({ createdAt: -1 });
-
-    return logs.map((log) => log.toJSON());
+    return getEntityActivityLogs("Incident", incidentId);
 };
 
 export const assignIncident = async (incidentId, assigneeId, currentUser) => {
@@ -192,14 +173,18 @@ export const assignIncident = async (incidentId, assigneeId, currentUser) => {
     incident.assignedTo = assigneeId;
     await incident.save();
 
-    await recordActivityLog({
-        incidentId: incident._id,
-        actorId: currentUser._id,
-        action: "incident_assigned",
-        changes: {
-            assignedTo: { from: previousAssignee, to: assigneeId }
-        },
-        message: "Incident assigned to engineer"
+    await recordActivity({
+        user: currentUser._id,
+        action: previousAssignee ? "incident_reassigned" : "incident_assigned",
+        entityType: "Incident",
+        entityId: incident._id,
+        description: previousAssignee
+            ? `Incident "${incident.title}" reassigned to engineer`
+            : `Incident "${incident.title}" assigned to engineer`,
+        metadata: {
+            from: previousAssignee,
+            to: assigneeId
+        }
     });
 
     await incident.populate(POPULATE_FIELDS);
@@ -226,6 +211,8 @@ export const updateIncident = async (incidentId, updates, currentUser) => {
     }
 
     const previousStatus = incident.status;
+    const previousSeverity = incident.severity;
+    const previousPriority = incident.priority;
     const previousAssignee = incident.assignedTo ? incident.assignedTo.toString() : null;
     const fieldChanges = {};
 
@@ -270,46 +257,77 @@ export const updateIncident = async (incidentId, updates, currentUser) => {
         incident.description = updates.description.trim();
     }
 
-    if (updates.severity !== undefined && updates.severity !== incident.severity) {
-        fieldChanges.severity = { from: incident.severity, to: updates.severity };
+    if (updates.severity !== undefined && updates.severity !== previousSeverity) {
         incident.severity = updates.severity;
     }
 
-    if (updates.priority !== undefined && updates.priority !== incident.priority) {
-        fieldChanges.priority = { from: incident.priority, to: updates.priority };
+    if (updates.priority !== undefined && updates.priority !== previousPriority) {
         incident.priority = updates.priority;
     }
 
     await incident.save();
 
     if (updates.status !== undefined && updates.status !== previousStatus) {
-        await recordActivityLog({
-            incidentId: incident._id,
-            actorId: currentUser._id,
-            action: "status_changed",
-            changes: { status: { from: previousStatus, to: updates.status } },
-            message: `Incident status changed from ${previousStatus} to ${updates.status}`
+        const statusAction = updates.status === "resolved"
+            ? "incident_resolved"
+            : updates.status === "closed"
+                ? "incident_closed"
+                : "incident_status_changed";
+
+        await recordActivity({
+            user: currentUser._id,
+            action: statusAction,
+            entityType: "Incident",
+            entityId: incident._id,
+            description: `Incident "${incident.title}" status changed from ${previousStatus} to ${updates.status}`,
+            metadata: { from: previousStatus, to: updates.status }
+        });
+    }
+
+    if (updates.severity !== undefined && updates.severity !== previousSeverity) {
+        await recordActivity({
+            user: currentUser._id,
+            action: "incident_severity_changed",
+            entityType: "Incident",
+            entityId: incident._id,
+            description: `Incident "${incident.title}" severity changed from ${previousSeverity} to ${updates.severity}`,
+            metadata: { from: previousSeverity, to: updates.severity }
+        });
+    }
+
+    if (updates.priority !== undefined && updates.priority !== previousPriority) {
+        await recordActivity({
+            user: currentUser._id,
+            action: "incident_priority_changed",
+            entityType: "Incident",
+            entityId: incident._id,
+            description: `Incident "${incident.title}" priority changed from ${previousPriority} to ${updates.priority}`,
+            metadata: { from: previousPriority, to: updates.priority }
         });
     }
 
     const currentAssignee = incident.assignedTo ? incident.assignedTo.toString() : null;
     if (updates.assignedTo !== undefined && currentAssignee !== previousAssignee) {
-        await recordActivityLog({
-            incidentId: incident._id,
-            actorId: currentUser._id,
-            action: "incident_assigned",
-            changes: { assignedTo: { from: previousAssignee, to: currentAssignee } },
-            message: currentAssignee ? "Incident reassigned" : "Incident unassigned"
+        await recordActivity({
+            user: currentUser._id,
+            action: previousAssignee ? "incident_reassigned" : "incident_assigned",
+            entityType: "Incident",
+            entityId: incident._id,
+            description: currentAssignee
+                ? `Incident "${incident.title}" assigned to engineer`
+                : `Incident "${incident.title}" unassigned`,
+            metadata: { from: previousAssignee, to: currentAssignee }
         });
     }
 
     if (Object.keys(fieldChanges).length > 0) {
-        await recordActivityLog({
-            incidentId: incident._id,
-            actorId: currentUser._id,
+        await recordActivity({
+            user: currentUser._id,
             action: "incident_updated",
-            changes: fieldChanges,
-            message: "Incident details updated"
+            entityType: "Incident",
+            entityId: incident._id,
+            description: `Incident "${incident.title}" details updated`,
+            metadata: { changes: fieldChanges }
         });
     }
 
@@ -326,11 +344,12 @@ export const deleteIncident = async (incidentId, currentUser) => {
     const title = incident.title;
     await incident.deleteOne();
 
-    await recordActivityLog({
-        incidentId,
-        actorId: currentUser._id,
+    await recordActivity({
+        user: currentUser._id,
         action: "incident_deleted",
-        changes: { title },
-        message: `Incident "${title}" deleted`
+        entityType: "Incident",
+        entityId: incidentId,
+        description: `Incident "${title}" deleted`,
+        metadata: { title }
     });
 };

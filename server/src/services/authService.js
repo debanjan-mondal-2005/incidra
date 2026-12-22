@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import AppError from "../utils/appError.js";
 import { revokeToken } from "../utils/tokenBlacklist.js";
+import { recordActivity } from "./activityLogService.js";
 
 const BCRYPT_SALT_ROUNDS = 12;
 
@@ -55,6 +56,15 @@ export const registerUser = async ({ name, email, password }) => {
 
     const token = generateAccessToken(user);
 
+    await recordActivity({
+        user: user._id,
+        action: "user_registered",
+        entityType: "User",
+        entityId: user._id,
+        description: `User "${user.name}" registered with role ${user.role}`,
+        metadata: { role: user.role }
+    });
+
     return {
         user: user.toJSON(),
         token
@@ -80,6 +90,15 @@ export const loginUser = async ({ email, password }) => {
 
     user.lastLoginAt = new Date();
     await user.save();
+
+    await recordActivity({
+        user: user._id,
+        action: "user_logged_in",
+        entityType: "User",
+        entityId: user._id,
+        description: `User "${user.name}" logged in`,
+        metadata: { role: user.role }
+    });
 
     const token = generateAccessToken(user);
 

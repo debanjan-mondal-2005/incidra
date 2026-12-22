@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import app from "../src/app.js";
+import ActivityLog from "../src/models/ActivityLog.js";
 import Incident from "../src/models/Incident.js";
 import Service from "../src/models/Service.js";
 import User from "../src/models/User.js";
@@ -44,6 +45,7 @@ describe("Service Management API", () => {
     beforeEach(async () => {
         process.env.JWT_SECRET = "test-jwt-secret-key-for-incidra";
         clearRevokedTokens();
+        mock.method(ActivityLog, "create", async (data) => data);
 
         adminUser = new User({
             _id: new mongoose.Types.ObjectId(),
@@ -385,6 +387,7 @@ describe("Service Management API", () => {
         assert.equal(updateBody.data.service.owner, engineerUser._id.toString());
 
         mock.restoreAll();
+        mock.method(ActivityLog, "create", async (data) => data);
         mock.method(User, "findById", async () => adminUser);
         mock.method(Service, "findById", async () => existingService);
         mock.method(Service, "findOne", async () => new Service({
@@ -430,6 +433,7 @@ describe("Service Management API", () => {
         assert.equal(deleted, false);
 
         mock.restoreAll();
+        mock.method(ActivityLog, "create", async (data) => data);
         mock.method(User, "findById", async () => adminUser);
         mock.method(Service, "findById", async () => serviceDoc);
         mock.method(Incident, "exists", async () => null);

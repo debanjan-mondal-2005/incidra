@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import Service from "../models/Service.js";
 import User from "../models/User.js";
 import AppError from "../utils/appError.js";
+import { recordActivity } from "./activityLogService.js";
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -45,6 +46,19 @@ export const createService = async ({ name, description, owner, status }, curren
     });
 
     await createdService.populate("owner", "name email role");
+
+    await recordActivity({
+        user: currentUserId,
+        action: "service_created",
+        entityType: "Service",
+        entityId: createdService._id,
+        description: `Service "${createdService.name}" created`,
+        metadata: {
+            status: createdService.status,
+            owner: resolvedOwner
+        }
+    });
+
     return createdService.toJSON();
 };
 
@@ -100,38 +114,65 @@ export const getServiceById = async (serviceId) => {
     return service.toJSON();
 };
 
-export const updateService = async (serviceId, updates) => {
+export const updateService = async (serviceId, updates, currentUserId) => {
     const service = await Service.findById(serviceId);
     if (!service) {
         throw new AppError("Service not found", 404);
     }
 
+    const changes = {};
+
     if (updates.name !== undefined) {
         const trimmedName = updates.name.trim();
         await ensureUniqueServiceName(trimmedName, serviceId);
+        if (trimmedName !== service.name) {
+            changes.name = { from: service.name, to: trimmedName };
+        }
         service.name = trimmedName;
     }
 
     if (updates.description !== undefined) {
-        service.description = updates.description.trim();
+        const trimmedDescription = updates.description.trim();
+        if (trimmedDescription !== service.description) {
+            changes.description = { from: service.description, to: trimmedDescription };
+        }
+        service.description = trimmedDescription;
     }
 
     if (updates.status !== undefined) {
+        if (updates.status !== service.status) {
+            changes.status = { from: service.status, to: updates.status };
+        }
         service.status = updates.status;
     }
 
     if (updates.owner !== undefined) {
         await ensureValidOwner(updates.owner);
+        const previousOwner = service.owner ? service.owner.toString() : null;
+        if (updates.owner !== previousOwner) {
+            changes.owner = { from: previousOwner, to: updates.owner };
+        }
         service.owner = updates.owner;
     }
 
     await service.save();
     await service.populate("owner", "name email role");
 
+    if (currentUserId) {
+        await recordActivity({
+            user: currentUserId,
+            action: "service_updated",
+            entityType: "Service",
+            entityId: service._id,
+            description: `Service "${service.name}" updated`,
+            metadata: { changes }
+        });
+    }
+
     return service.toJSON();
 };
 
-export const deleteService = async (serviceId) => {
+export const deleteService = async (serviceId, currentUserId) => {
     const service = await Service.findById(serviceId);
     if (!service) {
         throw new AppError("Service not found", 404);
@@ -147,5 +188,17 @@ export const deleteService = async (serviceId) => {
         }
     }
 
+    const serviceName = service.name;
     await service.deleteOne();
+
+    if (currentUserId) {
+        await recordActivity({
+            user: currentUserId,
+            action: "service_deleted",
+            entityType: "Service",
+            entityId: service._id,
+            description: `Service "${serviceName}" deleted`,
+            metadata: { name: serviceName }
+        });
+    }
 };

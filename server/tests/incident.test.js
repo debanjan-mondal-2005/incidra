@@ -179,7 +179,7 @@ describe("Incident Management API", () => {
         assert.equal(body.data.incident.reportedBy, engineerUser._id.toString());
         assert.equal(recordedLogs.length, 1);
         assert.equal(recordedLogs[0].action, "incident_created");
-        assert.equal(recordedLogs[0].actor.toString(), engineerUser._id.toString());
+        assert.equal(recordedLogs[0].user.toString(), engineerUser._id.toString());
     });
 
     it("prevents engineers from assigning incidents during creation and validates payloads", async () => {
@@ -335,13 +335,14 @@ describe("Incident Management API", () => {
         mock.method(ActivityLog, "find", () => ({
             populate: () => ({
                 sort: async () => [
-                    new ActivityLog({
-                        _id: new mongoose.Types.ObjectId(),
-                        incident: incidentId,
-                        actor: adminUser._id,
-                        action: "incident_created",
-                        message: "Incident created"
-                    })
+                new ActivityLog({
+                    _id: new mongoose.Types.ObjectId(),
+                    user: adminUser._id,
+                    action: "incident_created",
+                    entityType: "Incident",
+                    entityId: incidentId,
+                    description: "Incident created"
+                })
                 ]
             })
         }));
@@ -464,7 +465,7 @@ describe("Incident Management API", () => {
         assert.equal(resolveRes.status, 200);
         assert.equal(resolveBody.data.incident.status, "resolved");
         assert.ok(resolveBody.data.incident.resolvedAt);
-        assert.equal(recordedLogs.some((log) => log.action === "status_changed"), true);
+        assert.equal(recordedLogs.some((log) => log.action === "incident_resolved"), true);
 
         const reopenRes = await fetch(`${baseUrl}/api/incidents/${incidentId.toString()}`, {
             method: "PUT",

@@ -35,7 +35,7 @@ export const getServiceByIdHandler = async (req, res) => {
 };
 
 export const updateServiceHandler = async (req, res) => {
-    const service = await updateService(req.params.id, req.body);
+    const service = await updateService(req.params.id, req.body, req.user._id);
 
     res.status(200).json({
         success: true,
@@ -45,7 +45,7 @@ export const updateServiceHandler = async (req, res) => {
 };
 
 export const deleteServiceHandler = async (req, res) => {
-    await deleteService(req.params.id);
+    await deleteService(req.params.id, req.user._id);
 
     res.status(200).json({
         success: true,

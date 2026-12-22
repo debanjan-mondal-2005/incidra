@@ -5,6 +5,7 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import app from "../src/app.js";
+import ActivityLog from "../src/models/ActivityLog.js";
 import User from "../src/models/User.js";
 import { authenticate, authorizeRoles } from "../src/middleware/authMiddleware.js";
 import { errorHandler } from "../src/middleware/errorMiddleware.js";
@@ -44,6 +45,7 @@ describe("Authentication API", () => {
         process.env.JWT_SECRET = "test-jwt-secret-key-for-incidra";
         process.env.JWT_EXPIRES_IN = "1h";
         clearRevokedTokens();
+        mock.method(ActivityLog, "create", async (data) => data);
         const started = await startTestServer(app);
         server = started.server;
         baseUrl = started.baseUrl;
