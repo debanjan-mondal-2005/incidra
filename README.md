@@ -495,9 +495,84 @@ Supports pagination (`page`, `limit`), filtering (`action`, `entityType`, `user`
 - `GET /api/activity-logs/service/:serviceId` (Admin & Engineer): returns `{ "success": true, "data": { "activityLogs": [ ... ] } }`
 - `GET /api/activity-logs/user/:userId` (Admin only): returns `{ "success": true, "data": { "activityLogs": [ ... ] } }`
 
+## Dashboard Statistics Endpoint
+
+Base path: `/api/dashboard`
+
+### Get Dashboard Statistics
+
+`GET /api/dashboard/stats` (Admin & Engineer)
+
+Requires `Authorization: Bearer <token>`. Optional query parameter: `recentLimit` (integer `1`–`20`, default `5`).
+
+- **Admin:** receives system-wide incident, service, user, engineer, and activity statistics.
+- **Engineer:** receives incident analytics scoped to incidents assigned to or reported by the engineer, service statistics, their own engineer workload entry, and `Incident`/`Service` activity logs (`totalRegisteredUsers` and `totalEngineers` are `null`).
+
+- **Success Response (`200 OK`):**
+
+  ```json
+  {
+    "success": true,
+    "data": {
+      "overview": {
+        "totalIncidents": 6,
+        "openIncidents": 2,
+        "acknowledgedIncidents": 1,
+        "investigatingIncidents": 1,
+        "resolvedIncidents": 1,
+        "closedIncidents": 1,
+        "totalActiveServices": 1,
+        "totalRegisteredUsers": 5,
+        "totalEngineers": 1,
+        "criticalIncidents": 1,
+        "highSeverityIncidents": 2,
+        "mediumSeverityIncidents": 2,
+        "lowSeverityIncidents": 1
+      },
+      "incidentAnalytics": {
+        "byStatus": { "open": 2, "acknowledged": 1, "investigating": 1, "resolved": 1, "closed": 1 },
+        "bySeverity": { "critical": 1, "high": 2, "medium": 2, "low": 1 },
+        "byPriority": { "P1": 1, "P2": 2, "P3": 2, "P4": 1 },
+        "createdLast7Days": 4,
+        "createdLast30Days": 6,
+        "recentlyCreatedIncidents": [],
+        "recentlyResolvedIncidents": []
+      },
+      "serviceStatistics": {
+        "totalServices": 2,
+        "activeServices": 1,
+        "serviceWiseIncidentCounts": [],
+        "topServicesByIncidents": []
+      },
+      "engineerStatistics": {
+        "totalEngineers": 1,
+        "engineers": [
+          {
+            "engineerId": "676800000000000000000001",
+            "name": "Engineer One",
+            "totalAssigned": 5,
+            "openAssigned": 2,
+            "resolvedCount": 1
+          }
+        ]
+      },
+      "recentActivity": [
+        {
+          "id": "676830000000000000000001",
+          "userName": "Engineer One",
+          "action": "incident_resolved",
+          "entityType": "Incident",
+          "description": "Incident resolved",
+          "timestamp": "2026-12-22T17:10:00.000Z"
+        }
+      ]
+    }
+  }
+  ```
+
 ## Known Limitations
 
 - **In-memory token revocation:** Logged-out JWTs are stored in an in-memory map until expiration. Revoked tokens do not persist across server restarts and are not shared across multiple server instances; a shared store such as Redis is required for horizontal scaling.
 - **In-memory rate limiting:** Login rate limiting uses `express-rate-limit`'s default in-memory store, which is per-process.
 - **No refresh tokens or password reset:** Only short-lived JWT access tokens are issued; refresh token rotation, email verification, and password-reset flows are not implemented yet.
-- **Test suite database mocking:** The automated integration tests in `server/tests/auth.test.js`, `server/tests/service.test.js`, `server/tests/incident.test.js`, and `server/tests/activityLog.test.js` stub Mongoose model queries rather than connecting to a live MongoDB instance.
+- **Test suite database mocking:** The automated integration tests in `server/tests/auth.test.js`, `server/tests/service.test.js`, `server/tests/incident.test.js`, `server/tests/activityLog.test.js`, and `server/tests/dashboard.test.js` stub Mongoose model queries rather than connecting to a live MongoDB instance.
