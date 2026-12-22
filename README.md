@@ -318,9 +318,121 @@ Deletes a service unless it has associated incidents (`409 Conflict`).
 
 - **Error Responses:** `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `409 Conflict` (associated incidents exist).
 
+## Incident Management Endpoints
+
+Base path: `/api/incidents`
+
+All endpoints require a valid `Authorization: Bearer <token>` header.
+
+- **Statuses:** `open`, `acknowledged`, `investigating`, `resolved`, `closed`
+  - Allowed transitions: `open` -> `acknowledged | investigating | resolved`; `acknowledged` -> `investigating | resolved | closed`; `investigating` -> `resolved | closed`; `resolved` -> `closed | investigating`; `closed` -> terminal
+- **Severities:** `critical`, `high`, `medium`, `low` (default `medium`)
+- **Priorities:** `P1`, `P2`, `P3`, `P4` (default `P3`)
+- **Roles:**
+  - `admin` and `engineer`: can create, list, view incidents, and view activity logs
+  - `admin` only: can assign incidents, delete incidents, and update any incident
+  - `engineer` (assigned): can update and resolve incidents assigned to them
+
+### 1. Create Incident
+
+`POST /api/incidents` (Admin & Engineer)
+
+Automatically sets `reportedBy` to the authenticated user. Only admins can set `assignedTo` during creation.
+
+- **Request:**
+
+  ```json
+  {
+    "title": "Database connection pool exhausted",
+    "description": "Checkout service is timing out on database queries",
+    "service": "676810000000000000000001",
+    "severity": "critical",
+    "priority": "P1"
+  }
+  ```
+
+- **Success Response (`201 Created`):**
+
+  ```json
+  {
+    "success": true,
+    "message": "Incident created successfully",
+    "data": {
+      "incident": {
+        "_id": "676820000000000000000001",
+        "title": "Database connection pool exhausted",
+        "description": "Checkout service is timing out on database queries",
+        "service": {
+          "_id": "676810000000000000000001",
+          "name": "Payment Gateway",
+          "status": "active"
+        },
+        "severity": "critical",
+        "priority": "P1",
+        "status": "open",
+        "reportedBy": {
+          "_id": "676800000000000000000001",
+          "name": "Alice Engineer",
+          "email": "alice@incidra.io",
+          "role": "engineer"
+        },
+        "assignedTo": null,
+        "resolvedAt": null,
+        "createdAt": "2026-12-22T16:45:00.000Z",
+        "updatedAt": "2026-12-22T16:45:00.000Z"
+      }
+    }
+  }
+  ```
+
+### 2. List Incidents
+
+`GET /api/incidents` (Admin & Engineer)
+
+Supports pagination (`page`, `limit`), filtering (`status`, `severity`, `priority`, `service`, `assignedTo`, `reportedBy`), sorting (`sortBy`, `sortOrder`), and `search` across `title` and `description`.
+
+### 3. Get Incident by ID & Activity Logs
+
+- `GET /api/incidents/:id` (Admin & Engineer): returns `{ "success": true, "data": { "incident": { ... } } }`
+- `GET /api/incidents/:id/activity` (Admin & Engineer): returns `{ "success": true, "data": { "activityLogs": [ ... ] } }`
+
+### 4. Assign Incident
+
+`PATCH /api/incidents/:id/assign` (Admin only)
+
+- **Request:**
+
+  ```json
+  {
+    "assignedTo": "676800000000000000000001"
+  }
+  ```
+
+- **Success Response (`200 OK`):** Returns the updated incident with populated `assignedTo` and records an `incident_assigned` entry in `ActivityLogs`.
+
+### 5. Update / Resolve Incident
+
+`PATCH /api/incidents/:id` or `PUT /api/incidents/:id` (Admin or assigned Engineer)
+
+Validates status transitions, sets `resolvedAt` when moving to `resolved` (and clears it if reopened to `investigating`), and records changes in `ActivityLogs`.
+
+- **Request:**
+
+  ```json
+  {
+    "status": "resolved"
+  }
+  ```
+
+### 6. Delete Incident
+
+`DELETE /api/incidents/:id` (Admin only)
+
+Deletes the incident and records an `incident_deleted` entry in `ActivityLogs`.
+
 ## Known Limitations
 
 - **In-memory token revocation:** Logged-out JWTs are stored in an in-memory map until expiration. Revoked tokens do not persist across server restarts and are not shared across multiple server instances; a shared store such as Redis is required for horizontal scaling.
 - **In-memory rate limiting:** Login rate limiting uses `express-rate-limit`'s default in-memory store, which is per-process.
 - **No refresh tokens or password reset:** Only short-lived JWT access tokens are issued; refresh token rotation, email verification, and password-reset flows are not implemented yet.
-- **Test suite database mocking:** The automated integration tests in `server/tests/auth.test.js` and `server/tests/service.test.js` stub Mongoose model queries rather than connecting to a live MongoDB instance.
+- **Test suite database mocking:** The automated integration tests in `server/tests/auth.test.js`, `server/tests/service.test.js`, and `server/tests/incident.test.js` stub Mongoose model queries rather than connecting to a live MongoDB instance.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import app from "../src/app.js";
+import Incident from "../src/models/Incident.js";
 import Service from "../src/models/Service.js";
 import User from "../src/models/User.js";
 import { clearRevokedTokens } from "../src/utils/tokenBlacklist.js";
@@ -93,9 +94,6 @@ describe("Service Management API", () => {
     afterEach(async () => {
         mock.restoreAll();
         clearRevokedTokens();
-        if (mongoose.models.Incident) {
-            mongoose.deleteModel("Incident");
-        }
         if (originalJwtSecret === undefined) {
             delete process.env.JWT_SECRET;
         } else {
@@ -419,12 +417,7 @@ describe("Service Management API", () => {
         };
 
         mock.method(Service, "findById", async () => serviceDoc);
-
-        const incidentSchema = new mongoose.Schema({
-            service: { type: mongoose.Schema.Types.ObjectId, ref: "Service" }
-        });
-        const IncidentModel = mongoose.model("Incident", incidentSchema);
-        mock.method(IncidentModel, "exists", async () => ({ _id: new mongoose.Types.ObjectId() }));
+        mock.method(Incident, "exists", async () => ({ _id: new mongoose.Types.ObjectId() }));
 
         const blockedRes = await fetch(`${baseUrl}/api/services/${serviceId.toString()}`, {
             method: "DELETE",
@@ -439,7 +432,7 @@ describe("Service Management API", () => {
         mock.restoreAll();
         mock.method(User, "findById", async () => adminUser);
         mock.method(Service, "findById", async () => serviceDoc);
-        mock.method(IncidentModel, "exists", async () => null);
+        mock.method(Incident, "exists", async () => null);
 
         const deleteRes = await fetch(`${baseUrl}/api/services/${serviceId.toString()}`, {
             method: "DELETE",
